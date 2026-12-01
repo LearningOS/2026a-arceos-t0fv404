@@ -28,6 +28,10 @@ use axhal::mem::PhysAddr;
 use crate::regs::GprIndex::{A0, A1};
 
 const VM_ENTRY: usize = 0x8020_0000;
+const CSRR_A1_MHARTID: usize = 0xf14025f3;
+const GUEST_HART_ID: usize = 0x1234;
+const GUEST_LOAD_ADDR: usize = 0x40;
+const GUEST_LOAD_VALUE: usize = 0x6688;
 
 #[cfg_attr(feature = "axstd", no_mangle)]
 fn main() {
@@ -102,16 +106,39 @@ fn vmexit_handler(ctx: &mut VmCpuRegisters) -> bool {
             }
         },
         Trap::Exception(Exception::IllegalInstruction) => {
-            panic!("Bad instruction: {:#x} sepc: {:#x}",
-                stval::read(),
-                ctx.guest_regs.sepc
-            );
+            let inst = stval::read();
+            if inst == CSRR_A1_MHARTID {
+                ax_println!(
+                    "Emulate csrr a1, mhartid => a1 = {:#x}",
+                    GUEST_HART_ID
+                );
+                ctx.guest_regs.gprs.set_reg(A1, GUEST_HART_ID);
+                ctx.guest_regs.sepc += 4;
+            } else {
+                panic!(
+                    "Bad instruction: {:#x} sepc: {:#x}",
+                    inst,
+                    ctx.guest_regs.sepc
+                );
+            }
         },
         Trap::Exception(Exception::LoadGuestPageFault) => {
-            panic!("LoadGuestPageFault: stval{:#x} sepc: {:#x}",
-                stval::read(),
-                ctx.guest_regs.sepc
-            );
+            let gva = stval::read();
+            if gva == GUEST_LOAD_ADDR {
+                ax_println!(
+                    "Emulate load from guest address {:#x} => a0 = {:#x}",
+                    gva,
+                    GUEST_LOAD_VALUE
+                );
+                ctx.guest_regs.gprs.set_reg(A0, GUEST_LOAD_VALUE);
+                ctx.guest_regs.sepc += 4;
+            } else {
+                panic!(
+                    "LoadGuestPageFault: stval: {:#x} sepc: {:#x}",
+                    gva,
+                    ctx.guest_regs.sepc
+                );
+            }
         },
         _ => {
             panic!(
